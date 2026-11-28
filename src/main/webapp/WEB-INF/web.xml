@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 
+    JavaEE8 / Servlet 4.0 / Tomcat9 兼容 web.xml
+    schemaLocation 使用 Java EE 7/8 的命名空间（Tomcat9 支持）
+    注意：如果用 Tomcat10+，这里要换 jakarta 命名空间 —— 但本项目坚持 javax
+-->
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+         http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+
+    <display-name>Library Management - JavaEE8</display-name>
+
+    <!-- 编码过滤器 & 数据库监听器 已用 @WebFilter / @WebListener 注解注册 -->
+    <!-- 这里故意不再重复声明，避免双重注册导致 Filter 被执行两次 -->
+
+    <!-- ========== 欢迎页 ========== -->
+    <welcome-file-list>
+        <welcome-file>index.jsp</welcome-file>
+    </welcome-file-list>
+
+    <!-- ========== 错误页面 ========== -->
+    <error-page>
+        <exception-type>java.lang.Exception</exception-type>
+        <location>/WEB-INF/views/error.jsp</location>
+    </error-page>
+    <error-page>
+        <error-code>404</error-code>
+        <location>/WEB-INF/views/404.jsp</location>
+    </error-page>
+
+</web-app>
