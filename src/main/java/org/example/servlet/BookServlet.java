@@ -15,40 +15,47 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * 图书控制器（Servlet）
+ * 图书控制器（Servlet）—— JavaEE8 / javax.*
  *
- * JavaEE8 关键检查 —— ✅ 全部通过：
- *   - import javax.servlet.*          ✅ 正确命名空间（非 jakarta）
- *   - 继承 javax.servlet.http.HttpServlet  ✅
- *   - @WebServlet 来自 javax.servlet.annotation  ✅
- *   - 不依赖 Spring / SpringBoot / Jakarta EE 9+  ✅
- *
- * 路由设计：
- *   GET  /book         → 图书列表页面（支持 ?keyword= 模糊搜索）
- *   GET  /book?action=add    → 新增图书表单
- *   POST /book?action=add    → 提交新增
- *
- * 分层：Servlet(控制) → Service(业务) → DAO(持久) → DB
+ * 路由设计（单一 /book 入口，按 ?action= 分发）：
+ *   GET  /book                       → 列表页（keyword 同时搜书名+作者）
+ *   GET  /book?action=add            → 新增表单
+ *   GET  /book?action=edit&id=N      → 编辑表单（回显数据）
+ *   POST /book?action=add            → 提交新增
+ *   POST /book?action=edit           → 提交修改
+ *   POST /book?action=delete&id=N    → 删除（POST 防 CSRF）
  */
 @WebServlet("/book")
 public class BookServlet extends HttpServlet {
 
     private final BookService bookService = new BookService();
 
-    // ==================== GET：列表 + 表单 ====================
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp)
             throws ServletException, IOException {
 
         String action = req.getParameter("action");
 
+        // --- 新增表单 ---
         if ("add".equals(action)) {
-            // 跳转新增表单页
             req.getRequestDispatcher("/WEB-INF/views/book/add.jsp").forward(req, resp);
             return;
         }
 
-        // 默认：列表页（支持搜索）
+        // --- 编辑表单（回显） ---
+        if ("edit".equals(action)) {
+            try {
+                Integer id = parseId(req.getParameter("id"));
+                Book book = bookService.getById(id);
+                req.setAttribute("book", book);
+                req.getRequestDispatcher("/WEB-INF/views/book/edit.jsp").forward(req, resp);
+            } catch (IllegalArgumentException e) {
+                resp.sendRedirect(req.getContextPath() + "/book");
+            }
+            return;
+        }
+
+        // --- 默认：列表页 ---
         String keyword = req.getParameter("keyword");
         List<Book> books = bookService.search(keyword);
 
@@ -57,28 +64,51 @@ public class BookServlet extends HttpServlet {
         req.getRequestDispatcher("/WEB-INF/views/book/list.jsp").forward(req, resp);
     }
 
-    // ==================== POST：提交新增 ====================
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp)
             throws ServletException, IOException {
 
         String action = req.getParameter("action");
 
-        if ("add".equals(action)) {
-            try {
+        try {
+            if ("add".equals(action)) {
                 Book book = buildBookFromRequest(req);
                 bookService.addBook(book);
-
-                // 重定向到列表（PRG 模式，避免刷新重复提交）
                 resp.sendRedirect(req.getContextPath() + "/book");
-            } catch (IllegalArgumentException e) {
-                // 校验失败 → 回到表单页并显示错误
-                req.setAttribute("errorMsg", e.getMessage());
-                req.getRequestDispatcher("/WEB-INF/views/book/add.jsp").forward(req, resp);
-            } catch (Exception e) {
-                req.setAttribute("errorMsg", "系统错误：" + e.getMessage());
-                req.getRequestDispatcher("/WEB-INF/views/book/add.jsp").forward(req, resp);
+                return;
             }
+
+            if ("edit".equals(action)) {
+                Integer id = parseId(req.getParameter("id"));
+                Book book = buildBookFromRequest(req);
+                book.setId(id);
+                bookService.updateBook(book);
+                resp.sendRedirect(req.getContextPath() + "/book");
+                return;
+            }
+
+            if ("delete".equals(action)) {
+                Integer id = parseId(req.getParameter("id"));
+                bookService.deleteBook(id);
+                resp.sendRedirect(req.getContextPath() + "/book");
+                return;
+            }
+        } catch (IllegalArgumentException e) {
+            // 校验失败 → 回到表单页
+            req.setAttribute("errorMsg", e.getMessage());
+            if ("add".equals(action)) {
+                req.getRequestDispatcher("/WEB-INF/views/book/add.jsp").forward(req, resp);
+            } else if ("edit".equals(action)) {
+                Integer id = parseIdSafe(req.getParameter("id"));
+                if (id != null) {
+                    req.setAttribute("book", bookService.getById(id));
+                }
+                req.getRequestDispatcher("/WEB-INF/views/book/edit.jsp").forward(req, resp);
+            }
+            return;
+        } catch (Exception e) {
+            req.setAttribute("errorMsg", "系统错误：" + e.getMessage());
+            resp.sendRedirect(req.getContextPath() + "/book");
             return;
         }
 
@@ -86,7 +116,24 @@ public class BookServlet extends HttpServlet {
         resp.sendRedirect(req.getContextPath() + "/book");
     }
 
-    /** 把表单参数 → Book 对象 */
+    // ============== 工具方法 ==============
+
+    private Integer parseId(String idStr) {
+        return parseIdSafe(idStr);
+    }
+
+    private Integer parseIdSafe(String idStr) {
+        if (idStr == null || idStr.trim().isEmpty()) {
+            throw new IllegalArgumentException("缺少图书 ID");
+        }
+        try {
+            return Integer.parseInt(idStr.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("图书 ID 格式错误");
+        }
+    }
+
+    /** 表单参数 → Book 对象（新增/修改共用） */
     private Book buildBookFromRequest(HttpServletRequest req) {
         Book book = new Book();
         book.setTitle(     req.getParameter("title"));
@@ -99,7 +146,7 @@ public class BookServlet extends HttpServlet {
             try {
                 Date d = new SimpleDateFormat("yyyy-MM-dd").parse(dateStr.trim());
                 book.setPublishDate(d);
-            } catch (ParseException ignored) { /* 日期格式错误就忽略 */ }
+            } catch (ParseException ignored) { /* 格式错就忽略 */ }
         }
 
         String priceStr = req.getParameter("price");

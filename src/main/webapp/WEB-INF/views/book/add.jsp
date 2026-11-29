@@ -13,6 +13,7 @@
 <body>
 <div class="container">
     <h1>➕ 新增图书</h1>
+    <jsp:include page="/WEB-INF/views/common/nav.jsp"/>
 
     <%-- 错误提示 --%>
     <% if (request.getAttribute("errorMsg") != null) { %>
